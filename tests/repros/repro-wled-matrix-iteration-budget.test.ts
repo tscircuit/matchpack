@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { layoutLongSignalChain } from "lib/solvers/PackInnerPartitionsSolver/layoutLongSignalChain"
 import { LayoutPipelineSolver } from "lib/solvers/LayoutPipelineSolver/LayoutPipelineSolver"
 import type { InputProblem, PinId } from "lib/types/InputProblem"
 
@@ -127,4 +128,28 @@ test("large WLED chain completes Matchpack layout without exhausting iterations"
   const outputLayout = solver.getOutputLayout()
   expect(Object.keys(outputLayout.chipPlacements)).toHaveLength(LED_COUNT + 2)
   expect(solver.checkForOverlaps(outputLayout)).toEqual([])
+
+  // The LEDs have locked rotations and opposite-facing data pins. Adjacent
+  // data terminals should connect across one chip gap without a dogleg.
+  for (let i = 1; i < LED_COUNT; i++) {
+    const driver = outputLayout.chipPlacements[`D${i}`]!
+    const receiver = outputLayout.chipPlacements[`D${i + 1}`]!
+    const outPin = problem.chipPinMap[`D${i}.2`]!
+    const inPin = problem.chipPinMap[`D${i + 1}.4`]!
+    expect(driver.y + outPin.offset.y).toBeCloseTo(receiver.y + inPin.offset.y)
+    expect(
+      driver.x + outPin.offset.x - receiver.x - inPin.offset.x,
+    ).toBeCloseTo(problem.chipGap)
+  }
 }, 30_000)
+
+test("chain layout leaves anchored chips and branched signals to the generic packer", () => {
+  const fixed = createWledMatrixProblem()
+  fixed.chipMap.D72!.fixedPosition = { x: 7, y: 5 }
+  expect(layoutLongSignalChain(fixed)).toBeNull()
+
+  const branched = createWledMatrixProblem()
+  branched.pinStrongConnMap["D72.2-D144.1"] = true
+  branched.pinStrongConnMap["D144.1-D72.2"] = true
+  expect(layoutLongSignalChain(branched)).toBeNull()
+})

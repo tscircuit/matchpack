@@ -15,6 +15,7 @@ import type {
 } from "../../types/InputProblem"
 import { visualizeInputProblem } from "../LayoutPipelineSolver/visualizeInputProblem"
 import { createFilteredNetworkMapping } from "../../utils/networkFiltering"
+import { layoutLongSignalChain } from "./layoutLongSignalChain"
 import { getPadsBoundingBox } from "./getPadsBoundingBox"
 import { doBasicInputProblemLayout } from "../LayoutPipelineSolver/doBasicInputProblemLayout"
 import { applyDirectPassiveTraceClearance } from "../../utils/offsetCollinearConnections"
@@ -39,6 +40,12 @@ export class SingleInnerPartitionPackingSolver extends BaseSolver {
   override _step() {
     // Initialize PackSolver2 if not already created
     if (!this.activeSubSolver) {
+      const chain = layoutLongSignalChain(this.partitionInputProblem)
+      if (chain) {
+        this.layout = chain
+        this.solved = true
+        return
+      }
       const pinToNetworkMap = createFilteredNetworkMapping({
         inputProblem: this.partitionInputProblem,
         pinIdToStronglyConnectedPins: this.pinIdToStronglyConnectedPins,
