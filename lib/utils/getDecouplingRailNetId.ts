@@ -8,15 +8,16 @@ export const getDecouplingRailNetId = ({
   inputProblem: InputProblem
   netIds: NetId[]
 }): NetId | null => {
-  const positiveNetIds = netIds.filter(
+  const uniqueNetIds = [...new Set(netIds)]
+  const positiveNetIds = uniqueNetIds.filter(
     (netId) => inputProblem.netMap[netId]?.isPositiveVoltageSource,
   )
   if (positiveNetIds.length === 1) return positiveNetIds[0]!
 
-  const groundNetIds = netIds.filter(
+  const groundNetIds = uniqueNetIds.filter(
     (netId) => inputProblem.netMap[netId]?.isGround,
   )
-  const nonGroundNetIds = netIds.filter((netId) => {
+  const nonGroundNetIds = uniqueNetIds.filter((netId) => {
     const net = inputProblem.netMap[netId]
     if (!net) return false
     return !net.isGround

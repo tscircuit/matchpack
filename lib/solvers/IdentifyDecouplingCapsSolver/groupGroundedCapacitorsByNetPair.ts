@@ -16,7 +16,9 @@ const netPairsMatch = (
   firstNetPair: [NetId, NetId],
   secondNetPair: [NetId, NetId],
 ): boolean =>
-  firstNetPair[0] === secondNetPair[0] && firstNetPair[1] === secondNetPair[1]
+  (firstNetPair[0] === secondNetPair[0] &&
+    firstNetPair[1] === secondNetPair[1]) ||
+  (firstNetPair[0] === secondNetPair[1] && firstNetPair[1] === secondNetPair[0])
 
 export const groupGroundedCapacitorsByNetPair = ({
   groundedCapacitorsWithoutPowerMetadata,

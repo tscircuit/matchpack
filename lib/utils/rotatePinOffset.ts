@@ -1,9 +1,12 @@
 import type { Point } from "@tscircuit/math-utils"
 
+const normalizeZero = (value: number): number => (value === 0 ? 0 : value)
+
 /** Normalize an arbitrary rotation to one of 0/90/180/270 (CCW). */
 const normalizeQuarterTurn = (
   ccwRotationDegrees: number,
 ): 0 | 90 | 180 | 270 => {
+  if (!Number.isFinite(ccwRotationDegrees)) return 0
   const snapped = Math.round(ccwRotationDegrees / 90) * 90
   return (((snapped % 360) + 360) % 360) as 0 | 90 | 180 | 270
 }
@@ -19,13 +22,13 @@ export const rotatePinOffset = (
 ): Point => {
   switch (normalizeQuarterTurn(ccwRotationDegrees)) {
     case 90:
-      return { x: -offset.y, y: offset.x }
+      return { x: normalizeZero(-offset.y), y: normalizeZero(offset.x) }
     case 180:
-      return { x: -offset.x, y: -offset.y }
+      return { x: normalizeZero(-offset.x), y: normalizeZero(-offset.y) }
     case 270:
-      return { x: offset.y, y: -offset.x }
+      return { x: normalizeZero(offset.y), y: normalizeZero(-offset.x) }
     default:
-      return { x: offset.x, y: offset.y }
+      return { x: normalizeZero(offset.x), y: normalizeZero(offset.y) }
   }
 }
 
