@@ -247,6 +247,12 @@ export class CrystalCircuitLayoutSolver extends BaseSolver {
       })
     }
 
+    const resistorPlacements: Array<{
+      chipId: ChipId
+      placement: Placement
+      width: number
+    }> = []
+
     for (const seriesResistor of group.seriesResistors) {
       const chip = problem.chipMap[seriesResistor.chipId]!
       const rotation = chooseResistorRotation(
@@ -263,10 +269,60 @@ export class CrystalCircuitLayoutSolver extends BaseSolver {
         seriesResistor.crystalPinId,
       )!
 
-      chipPlacements[chip.chipId] = {
+      const placement: Placement = {
         x: crystalPinOffset.x - connectedOffset.x,
         y: crystalSize.y / 2 + gap + size.y / 2,
         ccwRotationDegrees: rotation,
+      }
+      chipPlacements[chip.chipId] = placement
+      resistorPlacements.push({
+        chipId: chip.chipId,
+        placement,
+        width: size.x,
+      })
+    }
+
+    if (resistorPlacements.length >= 2) {
+      resistorPlacements.sort(
+        (a, b) =>
+          a.placement.x - b.placement.x || a.chipId.localeCompare(b.chipId),
+      )
+      const hasOverlap = resistorPlacements.some((entry, index) => {
+        if (index === 0) return false
+        const previous = resistorPlacements[index - 1]!
+        const currentGap =
+          entry.placement.x -
+          entry.width / 2 -
+          (previous.placement.x + previous.width / 2)
+        return currentGap < gap
+      })
+
+      if (hasOverlap) {
+        const originalMeanX =
+          resistorPlacements.reduce(
+            (sum, entry) => sum + entry.placement.x,
+            0,
+          ) / resistorPlacements.length
+
+        for (let index = 1; index < resistorPlacements.length; index++) {
+          const previous = resistorPlacements[index - 1]!
+          const current = resistorPlacements[index]!
+          const minimumX =
+            previous.placement.x + previous.width / 2 + gap + current.width / 2
+          if (current.placement.x < minimumX) {
+            current.placement.x = minimumX
+          }
+        }
+
+        const packedMeanX =
+          resistorPlacements.reduce(
+            (sum, entry) => sum + entry.placement.x,
+            0,
+          ) / resistorPlacements.length
+        const shift = originalMeanX - packedMeanX
+        for (const entry of resistorPlacements) {
+          entry.placement.x += shift
+        }
       }
     }
 

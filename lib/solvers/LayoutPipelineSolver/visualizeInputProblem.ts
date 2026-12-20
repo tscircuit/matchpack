@@ -54,6 +54,49 @@ function getChipFillColor(chipId: string, isFixed = false): string {
   return "rgba(59, 130, 246, 0.12)"
 }
 
+function parseNetConnKey(
+  connKey: string,
+  inputProblem: InputProblem,
+): [PinId, NetId] | null {
+  let pinOnlyMatch: [PinId, NetId] | null = null
+  let firstDash = -1
+  for (let i = 0; i < connKey.length; i++) {
+    if (connKey[i] !== "-") continue
+    if (firstDash === -1) firstDash = i
+    const pinId = connKey.slice(0, i)
+    const netId = connKey.slice(i + 1)
+    if (pinId in inputProblem.chipPinMap) {
+      if (netId in inputProblem.netMap) {
+        return [pinId, netId]
+      }
+      if (!pinOnlyMatch) {
+        pinOnlyMatch = [pinId, netId]
+      }
+    }
+  }
+  if (pinOnlyMatch) return pinOnlyMatch
+  if (firstDash === -1) return null
+  return [connKey.slice(0, firstDash), connKey.slice(firstDash + 1)]
+}
+
+function parseStrongConnKey(
+  connKey: string,
+  inputProblem: InputProblem,
+): [PinId, PinId] | null {
+  let firstDash = -1
+  for (let i = 0; i < connKey.length; i++) {
+    if (connKey[i] !== "-") continue
+    if (firstDash === -1) firstDash = i
+    const pinA = connKey.slice(0, i)
+    const pinB = connKey.slice(i + 1)
+    if (pinA in inputProblem.chipPinMap && pinB in inputProblem.chipPinMap) {
+      return [pinA, pinB]
+    }
+  }
+  if (firstDash === -1) return null
+  return [connKey.slice(0, firstDash), connKey.slice(firstDash + 1)]
+}
+
 /**
  * Build a simple visualization of the raw input problem: chips, pins, and
  * connectivity (both net-group connections and direct pin-to-pin connections).
@@ -72,13 +115,18 @@ export function visualizeInputProblem(
 
   // Build pin-to-net mapping first so it's available when creating pin labels
   const pinToNetMap: Record<PinId, NetId> = {}
-  for (const conn of Object.keys(inputProblem.netConnMap)) {
-    const [pinId, netId] = conn.split("-") as [PinId, NetId]
+  for (const [conn, connected] of Object.entries(inputProblem.netConnMap)) {
+    if (!connected) continue
+    const parsed = parseNetConnKey(conn, inputProblem)
+    if (!parsed) continue
+    const [pinId, netId] = parsed
     pinToNetMap[pinId] = netId
   }
 
   for (const [chipId, chip] of Object.entries(inputProblem.chipMap)) {
-    const chipPins = chip.pins.map((p) => inputProblem.chipPinMap[p]!)
+    const chipPins = chip.pins
+      .map((p) => inputProblem.chipPinMap[p])
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
     const placement = basicLayout.chipPlacements[chipId]
 
     if (!placement) continue
@@ -226,8 +274,10 @@ export function visualizeInputProblem(
     inputProblem.pinStrongConnMap,
   )) {
     if (!connected) continue
-    const [pinA, pinB] = connKey.split("-") as [PinId, PinId]
-    const uniqueKey = pinA < pinB ? `${pinA}-${pinB}` : `${pinB}-${pinA}`
+    const parsed = parseStrongConnKey(connKey, inputProblem)
+    if (!parsed) continue
+    const [pinA, pinB] = parsed
+    const uniqueKey = pinA < pinB ? `${pinA}\0${pinB}` : `${pinB}\0${pinA}`
     if (seenStrongConn.has(uniqueKey)) continue
     seenStrongConn.add(uniqueKey)
 
