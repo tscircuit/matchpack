@@ -276,7 +276,10 @@ export class LayoutPipelineSolver extends BaseSolver {
   }
 
   solveUntilPhase(phase: string) {
-    while (this.getCurrentPhase() !== phase) {
+    // step() is a no-op once the pipeline has solved or failed, so without
+    // these guards the loop spins forever whenever the requested phase is
+    // never reached.
+    while (!this.solved && !this.failed && this.getCurrentPhase() !== phase) {
       this.step()
     }
   }
