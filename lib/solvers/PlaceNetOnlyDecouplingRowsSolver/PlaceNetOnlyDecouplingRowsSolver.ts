@@ -17,7 +17,7 @@ import type { OutputLayout, Placement } from "../../types/OutputLayout"
 import type { Side } from "../../types/Side"
 import { createPinOwnerMap } from "../../utils/createPinOwnerMap"
 import { getVerticalPinClearanceOffset } from "../../utils/getVerticalPinClearanceOffset"
-import { getRotatedSize } from "../../utils/rotatePinOffset"
+import { getRotatedSide, getRotatedSize } from "../../utils/rotatePinOffset"
 import { BaseSolver } from "../BaseSolver"
 import { visualizeInputProblem } from "../LayoutPipelineSolver/visualizeInputProblem"
 import type { PackedPartition } from "../PackInnerPartitionsSolver/PackInnerPartitionsSolver"
@@ -67,12 +67,17 @@ const getDirectNeighbor = (
     mainPartition,
     mainChipId,
     side,
+    placedSide,
   }: {
     mainPartition: PackedPartition
     mainChipId: ChipId
     side: Side
+    placedSide: Side
   },
-  inputProblem: InputProblem,
+  {
+    inputProblem,
+    layout,
+  }: { inputProblem: InputProblem; layout: OutputLayout },
 ): ChipId | null => {
   const sidePins = new Set(
     inputProblem.chipMap[mainChipId]?.pins.filter(
@@ -80,6 +85,7 @@ const getDirectNeighbor = (
     ),
   )
   const pinOwnerMap = createPinOwnerMap(mainPartition.inputProblem)
+  const candidates = new Set<ChipId>()
   for (const [connection, connected] of Object.entries(
     inputProblem.pinStrongConnMap,
   )) {
@@ -93,9 +99,28 @@ const getDirectNeighbor = (
     if (!neighborPin) continue
     const neighbor = pinOwnerMap.get(neighborPin)
     if (neighbor?.chipId === mainChipId) continue
-    if (neighbor) return neighbor.chipId
+    if (neighbor) candidates.add(neighbor.chipId)
   }
-  return null
+
+  // Anchor the row to the neighbor that reaches farthest toward the row.
+  // A second wire on the same local side can lead to a different placed side.
+  let best: ChipId | null = null
+  let bestEdge = -Infinity
+  for (const id of candidates) {
+    const bounds = getChipBounds(id, { inputProblem, layout })
+    if (!bounds) continue
+    const edge = {
+      "x+": bounds.maxX,
+      "x-": -bounds.minX,
+      "y+": bounds.maxY,
+      "y-": -bounds.minY,
+    }[placedSide]
+    if (edge > bestEdge || (edge === bestEdge && best !== null && id < best)) {
+      best = id
+      bestEdge = edge
+    }
+  }
+  return best
 }
 
 const partitionsHaveDirectConnection = (
@@ -188,14 +213,17 @@ const placeNetOnlyDecouplingRow = (
     return
   }
 
-  const neighborId = getDirectNeighbor(
-    { mainPartition, mainChipId, side },
-    inputProblem,
-  )
-  let neighbor = layout.chipPlacements[mainChipId]
-  if (neighborId) neighbor = layout.chipPlacements[neighborId]
-  const rowChipIds = Object.keys(partition.chipMap)
+  const mainPlacement = layout.chipPlacements[mainChipId]
+  if (!mainPlacement) return
+  const placedSide = getRotatedSide(side, mainPlacement.ccwRotationDegrees)
   const boundsContext = { inputProblem, layout }
+  const neighborId = getDirectNeighbor(
+    { mainPartition, mainChipId, side, placedSide },
+    boundsContext,
+  )
+  let neighbor = neighborId ? layout.chipPlacements[neighborId] : mainPlacement
+  const rowChipIds = Object.keys(partition.chipMap)
+  if (rowChipIds.some((id) => inputProblem.chipMap[id]?.fixedPosition)) return
   const mainBounds = getPartitionBounds(
     Object.keys(mainPartition.inputProblem.chipMap),
     boundsContext,
@@ -231,7 +259,7 @@ const placeNetOnlyDecouplingRow = (
   let mainToRowGap = inputProblem.chipGap
   if (!neighborId) mainToRowGap = inputProblem.partitionGap
   const offset = getRowOffset({
-    side,
+    side: placedSide,
     chipGap: mainToRowGap,
     mainBounds,
     rowBounds,

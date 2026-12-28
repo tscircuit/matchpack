@@ -1,3 +1,4 @@
+import { boundsAreaOverlap } from "@tscircuit/math-utils"
 import { getVerticalPinClearanceOffset } from "../../utils/getVerticalPinClearanceOffset"
 import {
   tryOffsetChips,
@@ -313,6 +314,52 @@ export const alignGroundedLoadPairRows = ({
     chipPlacements,
     inputProblem,
   })
+  for (const pair of groundedLoadPairs) {
+    clearPairOverlaps(pair, context)
+  }
+}
+
+// Aligning the grounded branches can move them back onto an already packed
+// supply row. Only repair actual body intersections, keeping each pair rigid.
+const clearPairOverlaps = (
+  pair: GroundedLoadPair,
+  context: GroundedLoadRowContext,
+) => {
+  const { chipPlacements, inputProblem } = context
+  const { chipGap, chipMap } = inputProblem
+  const { upperChip, lowerChip } = pair
+  const upper = chipPlacements[upperChip.chipId]
+  const lower = chipPlacements[lowerChip.chipId]
+  if (!upper || !lower) return
+  if (upperChip.fixedPosition || lowerChip.fixedPosition) return
+  const a = getPlacementBounds({ placement: upper, size: upperChip.size })
+  const b = getPlacementBounds({ placement: lower, size: lowerChip.size })
+  const bounds = getPairBounds(pair, context)
+  const obstacles: GroundedLoadPairBounds[] = []
+  let overlaps = false
+  for (const [id, placement] of Object.entries(chipPlacements)) {
+    if (id === upperChip.chipId || id === lowerChip.chipId) continue
+    const chip = chipMap[id]
+    if (!chip) continue
+    const other = getPlacementBounds({ placement, size: chip.size })
+    if (
+      other.minX >= bounds.maxX + chipGap ||
+      other.maxX <= bounds.minX - chipGap
+    )
+      continue
+    obstacles.push(other)
+    if (boundsAreaOverlap(a, other) > 0 || boundsAreaOverlap(b, other) > 0)
+      overlaps = true
+  }
+  if (!overlaps) return
+
+  // Walk downward in order so clearing one obstacle cannot hit the next.
+  let dy = 0
+  for (const other of obstacles.sort((a, b) => b.maxY - a.maxY)) {
+    if (other.maxY + chipGap <= bounds.minY + dy) break
+    dy = Math.min(dy, other.minY - chipGap - bounds.maxY)
+  }
+  translateGroundedLoadPair({ groundedLoadPair: pair, dx: 0, dy }, context)
 }
 
 const SIDE_DIRECTIONS = {
