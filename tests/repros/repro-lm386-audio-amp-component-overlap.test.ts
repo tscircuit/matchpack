@@ -35,3 +35,17 @@ test("keeps a rotated LM386 supply row clear of the Zobel network", () => {
   expect((C_VS!.x + C_DEC!.x) / 2).toBeCloseTo(R_GAIN!.x)
   expect(solver.checkForOverlaps(layout)).toEqual([])
 })
+
+test("keeps the grounded load together and off the supply row at a tight gap", () => {
+  const problem = structuredClone(input) as InputProblem
+  problem.chipMap.U1!.availableRotations = [270]
+  problem.chipGap = 0.4
+  const solver = new LayoutPipelineSolver(problem)
+  solver.solve()
+  expect(solver.solved).toBe(true)
+  const layout = solver.getOutputLayout()
+  const { C_OUT, R_LOAD } = layout.chipPlacements
+  expect(R_LOAD!.x).toBeCloseTo(C_OUT!.x)
+  expect(R_LOAD!.y).toBeLessThan(C_OUT!.y)
+  expect(solver.checkForOverlaps(layout)).toEqual([])
+})
