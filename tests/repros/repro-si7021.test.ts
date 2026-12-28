@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test"
-import { getSvgFromGraphicsObject } from "graphics-debug"
 import { LayoutPipelineSolver } from "lib/solvers/LayoutPipelineSolver/LayoutPipelineSolver"
 import { findParallelSeriesBranchGroups } from "lib/solvers/PackInnerPartitionsSolver/findParallelSeriesBranchGroups"
 import { layoutParallelSeriesBranchGroup } from "lib/solvers/PackInnerPartitionsSolver/layoutParallelSeriesBranchGroup"
@@ -40,12 +39,10 @@ test("Si7021 keeps both pull-ups between the sensor and their jumper in pin orde
       p.SJ1!.x - fixture.chipMap.SJ1.size.x / 2 - pin(part + ".2").x,
     ).toBeCloseTo(input.chipGap)
   }
-  const svg = getSvgFromGraphicsObject(solver.visualize(), {
-    backgroundColor: "white",
+  await expect(solver).toMatchSolverSnapshot(import.meta.path, {
     svgWidth: 900,
     svgHeight: 360,
   })
-  await expect(svg).toMatchSvgSnapshot(import.meta.path)
 })
 
 // Exercise the refinement separately, without depending on generic packing order.
