@@ -21,3 +21,17 @@ test("LM386 audio amplifier components remain collision-free after layout", asyn
     svgHeight: 800,
   })
 })
+
+test("keeps a rotated LM386 supply row clear of the Zobel network", () => {
+  const problem = structuredClone(input) as InputProblem
+  problem.chipMap.U1!.availableRotations = [270]
+  problem.chipGap = 0.8
+
+  const solver = new LayoutPipelineSolver(problem)
+  solver.solve()
+  expect(solver.solved).toBe(true)
+  const layout = solver.getOutputLayout()
+  const { C_VS, C_DEC, R_GAIN } = layout.chipPlacements
+  expect((C_VS!.x + C_DEC!.x) / 2).toBeCloseTo(R_GAIN!.x)
+  expect(solver.checkForOverlaps(layout)).toEqual([])
+})

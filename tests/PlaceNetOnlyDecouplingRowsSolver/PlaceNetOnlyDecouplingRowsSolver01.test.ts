@@ -200,3 +200,42 @@ test("does not translate a row containing a fixed capacitor", () => {
   expect(layout.chipPlacements.C2!.y).toBeCloseTo(13)
   expect(solver.checkForOverlaps(layout)).toEqual([])
 })
+
+test("anchors the rotated row to the outer neighbor in either connection order", () => {
+  const problem = rotatedProblem(90, true)
+  problem.chipMap.U1!.pins.push("U1.alt")
+  problem.chipPinMap["U1.alt"] = {
+    pinId: "U1.alt",
+    side: "x+",
+    offset: { x: 1, y: 0.7 },
+  }
+  problem.chipMap.C4 = {
+    ...problem.chipMap.C1!,
+    chipId: "C4",
+    pins: ["C4.1", "C4.2"],
+  }
+  for (const pin of ["1", "2"]) {
+    const pinId = `C4.${pin}`
+    problem.chipPinMap[pinId] = {
+      ...problem.chipPinMap[`C1.${pin}`]!,
+      pinId,
+    }
+  }
+  problem.netConnMap["C4.2-ground"] = true
+  const alternate = { "U1.alt-C4.1": true, "C4.1-U1.alt": true }
+  const original = problem.pinStrongConnMap
+
+  for (const pinStrongConnMap of [
+    { ...original, ...alternate },
+    { ...alternate, ...original },
+  ]) {
+    const solver = new LayoutPipelineSolver({ ...problem, pinStrongConnMap })
+    solver.solve()
+    expect(solver.solved).toBe(true)
+    const layout = solver.getOutputLayout()
+    const { C1, C2, C3, C4 } = layout.chipPlacements
+    expect(C1!.y).toBeGreaterThan(C4!.y)
+    expect((C2!.x + C3!.x) / 2).toBeCloseTo(C1!.x)
+    expect(solver.checkForOverlaps(layout)).toEqual([])
+  }
+})
