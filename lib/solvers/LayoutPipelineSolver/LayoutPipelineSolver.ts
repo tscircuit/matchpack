@@ -276,7 +276,11 @@ export class LayoutPipelineSolver extends BaseSolver {
   }
 
   solveUntilPhase(phase: string) {
-    while (this.getCurrentPhase() !== phase) {
+    // step() returns immediately once the solver is solved or failed, so the
+    // phase can never change again. Without these guards the loop spins
+    // forever when a phase fails, the iteration budget runs out, or the
+    // requested phase is never reached.
+    while (!this.solved && !this.failed && this.getCurrentPhase() !== phase) {
       this.step()
     }
   }
