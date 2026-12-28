@@ -130,3 +130,73 @@ test("places a net-only decoupling row after a direct connection", () => {
   )
   expect(solver.checkForOverlaps(layout)).toEqual([])
 })
+
+const rotatedProblem = (
+  rotation: 0 | 90 | 180 | 270,
+  withNeighbor: boolean,
+) => {
+  const problem = structuredClone(inputProblem)
+  problem.chipMap.U1!.availableRotations = [rotation]
+  if (!withNeighbor) {
+    delete problem.chipMap.C1
+    delete problem.chipPinMap["C1.1"]
+    delete problem.chipPinMap["C1.2"]
+    delete problem.netConnMap["C1.2-ground"]
+    problem.pinStrongConnMap = {}
+  }
+  return problem
+}
+
+// U1's local x+ rail faces right, up, left and down respectively.
+// All caps stay at 270 degrees (half extents 0.42 x 0.3).
+for (const [rotation, axis, sign] of [
+  [0, "x", 1],
+  [90, "y", 1],
+  [180, "x", -1],
+  [270, "y", -1],
+] as const) {
+  for (const withNeighbor of [true, false]) {
+    const anchor = withNeighbor ? "C1" : "U1"
+    test(`places the rail row beyond ${anchor} with U1 rotated ${rotation} degrees`, () => {
+      const problem = rotatedProblem(rotation, withNeighbor)
+      const solver = new LayoutPipelineSolver(problem)
+      solver.solve()
+      expect(solver.solved).toBe(true)
+      const layout = solver.getOutputLayout()
+      const { U1, C1, C2, C3 } = layout.chipPlacements
+      expect(U1!.ccwRotationDegrees).toBe(rotation)
+      expect(C2!.ccwRotationDegrees).toBe(270)
+      expect(C3!.ccwRotationDegrees).toBe(270)
+      expect(C2!.y).toBeCloseTo(C3!.y)
+      expect(C3!.x - C2!.x).toBeCloseTo(0.84 + problem.decouplingCapsGap!)
+      const halfCap = axis === "x" ? 0.42 : 0.3
+      const edge = withNeighbor
+        ? sign * C1![axis] + halfCap
+        : sign * U1![axis] + 0.6
+      const nearest = Math.min(sign * C2![axis], sign * C3![axis]) - halfCap
+      expect(nearest - edge).toBeCloseTo(
+        withNeighbor ? problem.chipGap : problem.partitionGap,
+      )
+      if (axis === "y") {
+        expect((C2!.x + C3!.x) / 2).toBeCloseTo(
+          layout.chipPlacements[anchor]!.x,
+        )
+      } else if (withNeighbor) {
+        expect(C2!.y).toBeCloseTo(C1!.y)
+      }
+      expect(solver.checkForOverlaps(layout)).toEqual([])
+    })
+  }
+}
+
+test("does not translate a row containing a fixed capacitor", () => {
+  const problem = rotatedProblem(90, false)
+  problem.chipMap.C2!.fixedPosition = { x: 12, y: 13 }
+  const solver = new LayoutPipelineSolver(problem)
+  solver.solve()
+  expect(solver.solved).toBe(true)
+  const layout = solver.getOutputLayout()
+  expect(layout.chipPlacements.C2!.x).toBeCloseTo(12)
+  expect(layout.chipPlacements.C2!.y).toBeCloseTo(13)
+  expect(solver.checkForOverlaps(layout)).toEqual([])
+})

@@ -17,7 +17,7 @@ import type { OutputLayout, Placement } from "../../types/OutputLayout"
 import type { Side } from "../../types/Side"
 import { createPinOwnerMap } from "../../utils/createPinOwnerMap"
 import { getVerticalPinClearanceOffset } from "../../utils/getVerticalPinClearanceOffset"
-import { getRotatedSize } from "../../utils/rotatePinOffset"
+import { getRotatedSide, getRotatedSize } from "../../utils/rotatePinOffset"
 import { BaseSolver } from "../BaseSolver"
 import { visualizeInputProblem } from "../LayoutPipelineSolver/visualizeInputProblem"
 import type { PackedPartition } from "../PackInnerPartitionsSolver/PackInnerPartitionsSolver"
@@ -192,9 +192,11 @@ const placeNetOnlyDecouplingRow = (
     { mainPartition, mainChipId, side },
     inputProblem,
   )
-  let neighbor = layout.chipPlacements[mainChipId]
-  if (neighborId) neighbor = layout.chipPlacements[neighborId]
+  const mainPlacement = layout.chipPlacements[mainChipId]
+  if (!mainPlacement) return
+  let neighbor = neighborId ? layout.chipPlacements[neighborId] : mainPlacement
   const rowChipIds = Object.keys(partition.chipMap)
+  if (rowChipIds.some((id) => inputProblem.chipMap[id]?.fixedPosition)) return
   const boundsContext = { inputProblem, layout }
   const mainBounds = getPartitionBounds(
     Object.keys(mainPartition.inputProblem.chipMap),
@@ -230,8 +232,10 @@ const placeNetOnlyDecouplingRow = (
 
   let mainToRowGap = inputProblem.chipGap
   if (!neighborId) mainToRowGap = inputProblem.partitionGap
+  // Pin and neighbor lookup use chip-local sides. The packed bounds are in
+  // layout coordinates, so only the translation needs the placed rotation.
   const offset = getRowOffset({
-    side,
+    side: getRotatedSide(side, mainPlacement.ccwRotationDegrees),
     chipGap: mainToRowGap,
     mainBounds,
     rowBounds,

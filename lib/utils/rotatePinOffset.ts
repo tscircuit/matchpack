@@ -1,4 +1,5 @@
 import type { Point } from "@tscircuit/math-utils"
+import type { Side } from "../types/Side"
 
 /** Normalize an arbitrary rotation to one of 0/90/180/270 (CCW). */
 const normalizeQuarterTurn = (
@@ -40,4 +41,15 @@ export const getRotatedSize = (
   const turn = normalizeQuarterTurn(ccwRotationDegrees)
   if (turn === 90 || turn === 270) return { x: size.y, y: size.x }
   return { x: size.x, y: size.y }
+}
+
+const SIDE_ROTATION_ORDER = ["x+", "y+", "x-", "y-"] satisfies Side[]
+
+export const getRotatedSide = (
+  side: Side,
+  ccwRotationDegrees: number,
+): Side => {
+  const quarterTurns = normalizeQuarterTurn(ccwRotationDegrees) / 90
+  const index = SIDE_ROTATION_ORDER.indexOf(side)
+  return SIDE_ROTATION_ORDER[(index + quarterTurns) % 4]!
 }

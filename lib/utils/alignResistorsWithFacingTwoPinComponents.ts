@@ -4,14 +4,16 @@ import {
 } from "@tscircuit/math-utils"
 import type { ChipId, InputProblem, NetId, PinId } from "../types/InputProblem"
 import type { Placement } from "../types/OutputLayout"
-import type { Side } from "../types/Side"
 import { createPinOwnerMap } from "./createPinOwnerMap"
-import { getRotatedSize, rotatePinOffset } from "./rotatePinOffset"
+import {
+  getRotatedSide,
+  getRotatedSize,
+  rotatePinOffset,
+} from "./rotatePinOffset"
 import { tryOffsetChips } from "./offsetCollinearConnections"
 
 const ALIGNMENT_TOLERANCE = 1e-6
 const TWO_PIN_COMPONENT_PIN_COUNT = 2
-const SIDE_ROTATION_ORDER = ["x+", "y+", "x-", "y-"] satisfies Side[]
 
 type AlignmentCandidate = {
   anchorChipId: ChipId
@@ -23,12 +25,6 @@ type AlignmentCandidate = {
 
 const compareIds = (a: string, b: string): number =>
   a === b ? 0 : a < b ? -1 : 1
-
-const getRotatedSide = (side: Side, ccwRotationDegrees: number): Side => {
-  const quarterTurns = ((Math.round(ccwRotationDegrees / 90) % 4) + 4) % 4
-  const index = SIDE_ROTATION_ORDER.indexOf(side)
-  return SIDE_ROTATION_ORDER[(index + quarterTurns) % 4]!
-}
 
 const getAbsolutePinPosition = (
   inputProblem: InputProblem,
