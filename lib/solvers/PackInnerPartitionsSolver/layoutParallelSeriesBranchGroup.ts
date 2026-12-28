@@ -1,5 +1,6 @@
 import {
   type Bounds,
+  boundsAreaOverlap,
   boundsDistance,
   getBoundFromCenteredRect,
   getBoundsFromPoints,
@@ -277,6 +278,12 @@ const candidateHasClearance = ({
 }): boolean => {
   const candidateChipIds = new Set(Object.keys(candidatePlacements))
   const candidateEntries = Object.entries(candidatePlacements)
+  // At zero requested gap the distance alone cannot distinguish contact
+  // from an overlap with the jumper or a neighbouring component.
+  const tooClose = (a: Bounds, b: Bounds) =>
+    inputProblem.chipGap > CLEARANCE_EPSILON
+      ? boundsDistance(a, b) < inputProblem.chipGap - CLEARANCE_EPSILON
+      : boundsAreaOverlap(a, b) > CLEARANCE_EPSILON
 
   for (let index = 0; index < candidateEntries.length; index++) {
     const [chipId, placement] = candidateEntries[index]!
@@ -293,11 +300,10 @@ const candidateHasClearance = ({
       const otherChip = inputProblem.chipMap[otherChipId]
       if (
         !otherChip ||
-        boundsDistance(
+        tooClose(
           bounds,
           getBounds({ chip: otherChip, placement: otherPlacement }),
-        ) <
-          inputProblem.chipGap - CLEARANCE_EPSILON
+        )
       ) {
         return false
       }
@@ -310,11 +316,10 @@ const candidateHasClearance = ({
       const otherChip = inputProblem.chipMap[otherChipId]
       if (
         !otherChip ||
-        boundsDistance(
+        tooClose(
           bounds,
           getBounds({ chip: otherChip, placement: otherPlacement }),
-        ) <
-          inputProblem.chipGap - CLEARANCE_EPSILON
+        )
       ) {
         return false
       }
@@ -322,6 +327,125 @@ const candidateHasClearance = ({
   }
 
   return true
+}
+
+/**
+ * Match the jumper's two ends to the order of the branches, without
+ * swapping connections. Reject the reflow if any locked orientation prevents
+ * parallel lanes, or the four point-to-point links would not get shorter.
+ */
+const placeBridge = ({
+  group,
+  axes,
+  candidate,
+  original,
+  inputProblem,
+}: {
+  group: ParallelSeriesBranchGroup
+  axes: LayoutAxes
+  candidate: Record<ChipId, Placement>
+  original: Record<ChipId, Placement>
+  inputProblem: InputProblem
+}): Placement | null => {
+  const bridge = group.bridge!
+  const chip = inputProblem.chipMap[bridge.chipId]!
+  const main = original[group.mainChipId]!
+  if (!original[bridge.chipId]) return null
+
+  const pinPoint = (pinId: PinId, placement: Placement) => {
+    const offset = rotatePinOffset(
+      inputProblem.chipPinMap[pinId]!.offset,
+      placement.ccwRotationDegrees,
+    )
+    return { x: placement.x + offset.x, y: placement.y + offset.y }
+  }
+  const distance = (a: Point, b: Point) =>
+    Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+  const getLane = (i: 0 | 1) => {
+    const part = group.branches[i][0]!
+    const placement = candidate[part.chipId]!
+    const size = getRotatedSize(
+      inputProblem.chipMap[part.chipId]!.size,
+      placement.ccwRotationDegrees,
+    )
+    return {
+      part,
+      anchor: pinPoint(group.mainPinIds[i], main),
+      near: pinPoint(part.nearPinId, placement),
+      far: pinPoint(part.farPinId, placement),
+      edge:
+        dot(placement, axes.outward) +
+        getHalfExtent({ size, axis: axes.outward }),
+      end: bridge.pinIds[i],
+    }
+  }
+  const first = getLane(0)
+  const second = getLane(1)
+  const lanes = [first, second]
+  const along = (p: Point) => dot(p, axes.outward)
+  const across = (p: Point) => dot(p, axes.tangent)
+  if (
+    lanes.some(
+      ({ near, far }) =>
+        along(far) <= along(near) ||
+        Math.abs(across(far) - across(near)) > CLEARANCE_EPSILON,
+    )
+  ) {
+    return null
+  }
+
+  const linkLength = (
+    placements: Record<ChipId, Placement>,
+    jumper: Placement,
+  ) =>
+    lanes.reduce((total, { part, anchor, end }) => {
+      const placement = placements[part.chipId]!
+      return (
+        total +
+        distance(anchor, pinPoint(part.nearPinId, placement)) +
+        distance(pinPoint(part.farPinId, placement), pinPoint(end, jumper))
+      )
+    }, 0)
+  const before = linkLength(original, original[bridge.chipId]!)
+  const pitch = across(second.far) - across(first.far)
+  if (pitch * (across(second.anchor) - across(first.anchor)) <= 0) return null
+  const outside = Math.max(
+    first.edge,
+    second.edge,
+    along(first.far),
+    along(second.far),
+  )
+  for (const rotation of chip.availableRotations ?? DEFAULT_ROTATIONS) {
+    const a = rotatePinOffset(
+      inputProblem.chipPinMap[first.end]!.offset,
+      rotation,
+    )
+    const b = rotatePinOffset(
+      inputProblem.chipPinMap[second.end]!.offset,
+      rotation,
+    )
+    if (
+      Math.abs(along(a) - along(b)) > CLEARANCE_EPSILON ||
+      pitch * (across(b) - across(a)) <= 0
+    ) {
+      continue
+    }
+    const size = getRotatedSize(chip.size, rotation)
+    const center = pointFromCoordinates({
+      axes,
+      outwardCoordinate:
+        outside +
+        inputProblem.chipGap +
+        getHalfExtent({ size, axis: axes.outward }),
+      tangentCoordinate:
+        (across(first.far) + across(second.far) - across(a) - across(b)) / 2,
+    })
+    const placement = { ...center, ccwRotationDegrees: rotation }
+    if (linkLength(candidate, placement) < before - CLEARANCE_EPSILON) {
+      return placement
+    }
+  }
+  return null
 }
 
 /**
@@ -443,6 +567,17 @@ export const layoutParallelSeriesBranchGroup = ({
     branchLayouts[0]!.placements,
     branchLayouts[1]!.placements,
   )
+  if (group.bridge) {
+    const placement = placeBridge({
+      group,
+      axes,
+      candidate: candidatePlacements,
+      original: chipPlacements,
+      inputProblem,
+    })
+    if (!placement) return null
+    candidatePlacements[group.bridge.chipId] = placement
+  }
   if (
     !candidateHasClearance({
       candidatePlacements,
