@@ -114,3 +114,29 @@ test("a zero gap allows touching but not overlapping a neighbour", () => {
   const candidate = refine(input)!
   expect(refine(input, { ...scattered, C2: candidate.SJ1! })).toBeNull()
 })
+
+for (const rotation of [0, 90, 180, 270] as const) {
+  test(`jumper follows the declared side of a tall chip at ${rotation} degrees`, () => {
+    const input = makeProblem()
+    input.chipMap.U1!.size.y = 2.8
+    input.chipMap.U1!.availableRotations = [rotation]
+    // Both pins face right even though their vertical offset exceeds x.
+    input.chipPinMap["U1.3"]!.offset.y = -1.2
+    input.chipPinMap["U1.4"]!.offset.y = 1.2
+    const solver = new LayoutPipelineSolver(input)
+    solver.solve()
+    expect(solver.solved).toBe(true)
+    const layout = solver.getOutputLayout()
+    const { U1, R1, R2, SJ1 } = layout.chipPlacements
+    expect(U1!.ccwRotationDegrees).toBe(rotation)
+    const local = (p: Placement) =>
+      rotatePinOffset({ x: p.x - U1!.x, y: p.y - U1!.y }, -rotation)
+    expect(local(R1!).x).toBeCloseTo(local(R2!).x)
+    expect(local(R1!).x).toBeGreaterThan(1)
+    expect(local(R1!).y).toBeCloseTo(1.2)
+    expect(local(R2!).y).toBeCloseTo(-1.2)
+    expect(local(SJ1!).x).toBeGreaterThan(local(R1!).x)
+    expect(local(SJ1!).y).toBeCloseTo(0)
+    expect(solver.checkForOverlaps(layout)).toEqual([])
+  })
+}

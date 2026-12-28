@@ -14,6 +14,7 @@ import type {
   PinId,
 } from "../../types/InputProblem"
 import type { Placement } from "../../types/OutputLayout"
+import type { Side } from "../../types/Side"
 import { getRotatedSize, rotatePinOffset } from "../../utils/rotatePinOffset"
 import type {
   ParallelSeriesBranchGroup,
@@ -25,6 +26,13 @@ const DEFAULT_ROTATIONS: NonNullable<Chip["availableRotations"]> = [
   0, 90, 180, 270,
 ]
 const CLEARANCE_EPSILON = 1e-6
+
+const OUTWARD_BY_SIDE: Record<Side, Point> = {
+  "x+": { x: 1, y: 0 },
+  "x-": { x: -1, y: 0 },
+  "y+": { x: 0, y: 1 },
+  "y-": { x: 0, y: -1 },
+}
 
 type LayoutAxes = {
   outward: Point
@@ -466,11 +474,13 @@ export const layoutParallelSeriesBranchGroup = ({
   const firstMainPin = inputProblem.chipPinMap[group.mainPinIds[0]]
   if (!mainChip || !mainPlacement || !firstMainPin) return null
 
-  const rotatedMainPinOffset = rotatePinOffset(
-    firstMainPin.offset,
+  // A corner pin on a tall chip can extend farther along the edge than
+  // across it. The jumper lanes must follow the declared pin side.
+  const rotatedDirection = rotatePinOffset(
+    group.bridge ? OUTWARD_BY_SIDE[firstMainPin.side] : firstMainPin.offset,
     mainPlacement.ccwRotationDegrees,
   )
-  const axes = getLayoutAxes({ pinOffset: rotatedMainPinOffset })
+  const axes = getLayoutAxes({ pinOffset: rotatedDirection })
   const branchEntries = group.branches
     .map((branch, index) => ({
       branch,
