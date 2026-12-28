@@ -16,6 +16,8 @@ export type ParallelSeriesBranchGroup = {
   mainChipId: ChipId
   mainPinIds: [PinId, PinId]
   branches: [SeriesBranchComponent[], SeriesBranchComponent[]]
+  /** A three-pin jumper can join the two branches instead of a direct wire. */
+  bridge?: { chipId: ChipId; pinIds: [PinId, PinId] }
 }
 
 type ChipConnection = {
@@ -164,14 +166,78 @@ const getOrderedSeriesComponents = ({
 }
 
 /**
+ * Walk inward from a three-pin jumper with two connected ends. Its third
+ * pin may be on a net, but no other point-to-point wires may move with it.
+ */
+const findBridgedPair = (
+  bridgeId: ChipId,
+  inputProblem: InputProblem,
+  connectionsByChip: Map<ChipId, ChipConnection[]>,
+): ParallelSeriesBranchGroup | null => {
+  const ends = connectionsByChip.get(bridgeId)
+  if (!ends || ends.length !== 2) return null
+  const [a, b] = ends
+  if (!a || !b || a.otherChipId === b.otherChipId) return null
+  const sideA = inputProblem.chipPinMap[a.selfPinId]!.side
+  const sideB = inputProblem.chipPinMap[b.selfPinId]!.side
+  if (sideA === sideB || sideA[0] !== sideB[0]) return null
+
+  const getBranch = (end: ChipConnection) => {
+    const chip = inputProblem.chipMap[end.otherChipId]
+    const edges = connectionsByChip.get(end.otherChipId)
+    if (
+      !chip ||
+      chip.fixedPosition ||
+      chip.pins.length !== 2 ||
+      edges?.length !== 2
+    ) {
+      return null
+    }
+    const near = edges.find((edge) => edge.otherChipId !== bridgeId)
+    if (!near || near.selfPinId === end.otherPinId) return null
+    return {
+      mainChipId: near.otherChipId,
+      mainPinId: near.otherPinId,
+      component: {
+        chipId: chip.chipId,
+        nearPinId: near.selfPinId,
+        farPinId: end.otherPinId,
+      },
+    }
+  }
+
+  const first = getBranch(a)
+  const second = getBranch(b)
+  if (!first || !second || first.mainChipId !== second.mainChipId) return null
+  const mainChipId = first.mainChipId
+  const mainPinIds: [PinId, PinId] = [first.mainPinId, second.mainPinId]
+  if (
+    inputProblem.chipMap[mainChipId]!.pins.length <= 2 ||
+    first.mainPinId === second.mainPinId ||
+    inputProblem.chipPinMap[first.mainPinId]!.side !==
+      inputProblem.chipPinMap[second.mainPinId]!.side ||
+    connectionsByChip
+      .get(mainChipId)!
+      .filter((edge) => mainPinIds.includes(edge.selfPinId)).length !== 2
+  ) {
+    return null
+  }
+  return {
+    mainChipId,
+    mainPinIds,
+    branches: [[first.component], [second.component]],
+    bridge: { chipId: bridgeId, pinIds: [a.selfPinId, b.selfPinId] },
+  }
+}
+
+/**
  * Finds topology shaped like a U:
  *
  * main pin A -> two-pin components -> shared outer connection
  * main pin B -> two-pin components -> shared outer connection
  *
- * In the strong-connectivity graph this is an even-length series path between
- * two pins on the same side of a multi-pin chip. Splitting the path in half
- * yields the two parallel branches without relying on component names or types.
+ * An even-length series path is split in half. For two pull-ups terminating
+ * on a three-pin jumper, the jumper itself separates the two branches.
  */
 export const findParallelSeriesBranchGroups = (
   inputProblem: InputProblem,
@@ -183,6 +249,18 @@ export const findParallelSeriesBranchGroups = (
   for (const mainChip of Object.values(inputProblem.chipMap)) {
     // The anchor must not itself be one of the two-pin series elements.
     if (mainChip.pins.length <= TWO_PIN_COMPONENT_PIN_COUNT) continue
+
+    if (mainChip.pins.length === 3 && !mainChip.fixedPosition) {
+      const pair = findBridgedPair(
+        mainChip.chipId,
+        inputProblem,
+        connectionsByChip,
+      )
+      if (pair) {
+        groups.push(pair)
+        continue
+      }
+    }
 
     const mainConnections = connectionsByChip.get(mainChip.chipId) ?? []
     for (

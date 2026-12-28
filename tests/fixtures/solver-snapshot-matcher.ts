@@ -62,7 +62,13 @@ async function toMatchSolverSnapshot(
     svgHeight: options.svgHeight,
   })
 
-  return expect(svg).toMatchSvgSnapshot(testPath, options.svgName)
+  // Bun 1.5 resolves a successful nested assertion to undefined. Let a
+  // mismatch reject, then return the result required by the outer matcher.
+  await expect(svg).toMatchSvgSnapshot(testPath, options.svgName)
+  return {
+    pass: true,
+    message: () => "Expected solver output not to match the SVG snapshot",
+  }
 }
 
 expect.extend({
